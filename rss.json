@@ -1,0 +1,6 @@
+[
+  { "title": "OpenAI News", "url": "https://openai.com/news/rss.xml" },
+  { "title": "GitHub Changelog", "url": "https://github.blog/changelog/feed/" },
+  { "title": "Visual Studio Code Updates", "url": "https://code.visualstudio.com/feed.xml" },
+  { "title": "Azure blog announcements", "url": "https://azure.microsoft.com/en-us/blog/content-type/announcements/feed/" }
+]
