@@ -17,6 +17,14 @@ def translate_to_japanese(openai_client, sysytem_prompt, user_prompt):
         return f"(翻訳エラー: {e})"
 
 def build_japanese_html_content(title, content_ja, date):
+    """content_ja から Title, Description, Link, PubDate を正確に抽出して HTML を生成する。
+
+    - Title/Description/Link/PubDate のラベルは英語固定想定。
+    - Description は複数行に渡る想定で、次のラベル行が現れるまでを Description として取り込む。
+    - 複数アイテムにも対応（"Title:" が現れたら新規アイテム開始）。
+    """
+
+    # ベース HTML/CSS
     html = """<!DOCTYPE html>
     <html lang="ja">
     <head>
@@ -43,7 +51,7 @@ def build_japanese_html_content(title, content_ja, date):
         color: #2c3e50;
         }
         .item p {
-        margin: 10px 0, 0, 0;
+        margin: 10px 0 0 0;
         }
         .item a {
         color: #4a90e2;
@@ -59,19 +67,88 @@ def build_japanese_html_content(title, content_ja, date):
     </style>
     </head>
     <body>"""
+
+    # パース
+    items = []
+    current = None
+    in_description = False
+
+    def start_new_item():
+        return {"title": "", "desc_lines": [], "link": "", "pubdate": ""}
+
+    def flush_current():
+        nonlocal current
+        if current is not None:
+            # 正規化
+            desc = "\n".join(current["desc_lines"]).strip()
+            items.append({
+                "title": current["title"].strip(),
+                "description": desc,
+                "link": current["link"].strip(),
+                "pubdate": current["pubdate"].strip(),
+            })
+        current = None
+
+    for raw in (content_ja or "").splitlines():
+        line = raw.rstrip()
+        s = line.strip()
+        # ラベル検出
+        if s.startswith("Title:"):
+            # 既存アイテムを確定
+            if current is not None:
+                flush_current()
+            current = start_new_item()
+            current["title"] = s[len("Title:"):].strip()
+            in_description = False
+            continue
+        if s.startswith("Description:"):
+            if current is None:
+                current = start_new_item()
+            first = s[len("Description:"):].strip()
+            if first:
+                current["desc_lines"].append(first)
+            in_description = True
+            continue
+        if s.startswith("Link:"):
+            if current is None:
+                current = start_new_item()
+            current["link"] = s[len("Link:"):].strip()
+            in_description = False
+            continue
+        if s.startswith("PubDate:"):
+            if current is None:
+                current = start_new_item()
+            current["pubdate"] = s[len("PubDate:"):].strip()
+            in_description = False
+            continue
+
+        # ラベルでない行
+        if current is not None and in_description:
+            current["desc_lines"].append(line)
+        else:
+            # 説明以外の自由テキストは無視（要件外）
+            pass
+
+    # 最終アイテムを確定
+    if current is not None:
+        flush_current()
+
+    # HTML 出力
     html += f"<h2>{title} - {date}</h2>"
-    for block in content_ja.strip().split("\n\n"):
+    for it in items:
         html += "<div class='item'>"
-        for line in block.split("\n"):
-            if line.startswith("Title:"):
-                html += f"<h3>{line[6:].strip()}</h3>"
-            elif line.startswith("Description:"):
-                html += f"<p>{line[12:].strip()}</p>"
-            elif line.startswith("Link:"):
-                html += f"<p><a href='{line[5:].strip()}' target='_blank'>記事を読む</a></p>"
-            elif line.startswith("PubDate:"):
-                html += f"<p class='pubdate'>公開日: {format_japanese_date(line[8:].strip())}</p>"
+        if it.get("title"):
+            html += f"<h3>{it['title']}</h3>"
+        if it.get("description"):
+            # 改行を保持
+            desc_html = it["description"].replace("\n", "<br>")
+            html += f"<p>{desc_html}</p>"
+        if it.get("link"):
+            html += f"<p><a href='{it['link']}' target='_blank'>記事を読む</a></p>"
+        if it.get("pubdate"):
+            html += f"<p class='pubdate'>公開日: {format_japanese_date(it['pubdate'])}</p>"
         html += "</div>"
+
     html += "</body></html>"
     return html
 
